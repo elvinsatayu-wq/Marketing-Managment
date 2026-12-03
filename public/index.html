@@ -254,6 +254,8 @@
   /* ความกว้างรวม (ชื่อ + กราฟ) อย่างน้อย 600px เท่าเดิม — จอคอมไม่ต้องเลื่อน, มือถือปัดดูได้ */
   .gantt-wrap { position: relative; flex: 1 0 calc(600px - var(--gantt-label-w)); min-width: calc(600px - var(--gantt-label-w)); }
   .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
+  .gantt-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .gantt-title .select { width: auto; min-width: 150px; padding: 6px 10px; font-size: 13px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .legend i { width: 12px; height: 12px; border-radius: 4px; display: inline-block; }
 
@@ -772,7 +774,12 @@
       <div class="dash-grid">
         <div class="panel">
           <div class="panel-head">
-            <h2>Timeline กิจกรรมการตลาด</h2>
+            <div class="gantt-title">
+              <h2>Timeline กิจกรรมการตลาด</h2>
+              <select class="select" id="gantt-owner" aria-label="กรองตามผู้รับผิดชอบ">
+                <option value="">ผู้รับผิดชอบทุกคน</option>
+              </select>
+            </div>
             <div class="legend">
               <span><i style="background:#4A943E"></i>ตามแผน</span>
               <span><i style="background:#f59e0b"></i>ใกล้ถึงกำหนด</span>
@@ -1318,6 +1325,31 @@ updateThemeButton();
 
 // ---------- Dashboard ----------
 let ganttChart;
+let ganttTasks = []; // งานล่าสุดของ Dashboard (ใช้กรองตามผู้รับผิดชอบโดยไม่ต้องโหลดใหม่)
+
+// ตัวกรองผู้รับผิดชอบของ Timeline — จำค่าใน localStorage('ganttOwner')
+function fillGanttOwners(tasks) {
+  const sel = $('#gantt-owner');
+  const current = sel.value || localStorage.getItem('ganttOwner') || '';
+  const names = new Set(DEFAULT_OWNERS);
+  tasks.forEach((t) => taskOwners(t).forEach((o) => names.add(o)));
+  if (current) names.add(current);
+  const sorted = [...names].sort((a, b) => a.localeCompare(b, 'th'));
+  sel.innerHTML = '<option value="">ผู้รับผิดชอบทุกคน</option>'
+    + sorted.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  sel.value = current;
+}
+function filterGanttTasks(tasks) {
+  const owner = $('#gantt-owner').value;
+  $('#gantt-empty').textContent = owner
+    ? `ไม่มีกิจกรรมของ ${owner} ในช่วงวันที่ที่เลือก`
+    : 'ไม่มีกิจกรรมในช่วงวันที่ที่เลือก';
+  return owner ? tasks.filter((t) => taskOwners(t).includes(owner)) : tasks;
+}
+$('#gantt-owner').addEventListener('change', (e) => {
+  localStorage.setItem('ganttOwner', e.target.value);
+  renderGantt(filterGanttTasks(ganttTasks));
+});
 
 function setPreset(preset) {
   const t = today();
@@ -1368,7 +1400,9 @@ async function loadDashboard() {
     const q = rangeQuery();
     const [summary, tasks] = await Promise.all([api(`/api/summary?${q}`), api(`/api/tasks?${q}`)]);
     renderSummary(summary);
-    renderGantt(tasks);
+    ganttTasks = tasks;
+    fillGanttOwners(tasks);
+    renderGantt(filterGanttTasks(tasks));
     renderWatchList(tasks);
   } catch (e) {
     toast(e.message, true);
